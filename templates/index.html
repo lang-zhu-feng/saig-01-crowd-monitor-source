@@ -570,7 +570,7 @@ function switchMode(mode) {
 function genSingle() {
   const n = document.getElementById('genCount').value;
   const s = document.getElementById('genScenario').value;
-  fetch('/api/reset', {method:'POST'}).then(() => {
+  fetch('/api/reset?keep_regions=1', {method:'POST'}).then(() => {
     fetch('/api/generate_sample', {
       method:'POST',
       headers:{'Content-Type':'application/json'},
@@ -587,7 +587,7 @@ function genSingle() {
 
 function genSequence() {
   // 生成从5人到200人的趋势序列
-  fetch('/api/reset', {method:'POST'}).then(() => {
+  fetch('/api/reset?keep_regions=1', {method:'POST'}).then(() => {
     const counts = [5,10,15,20,25,30,40,50,60,70,80,90,100,110,120,130,140,150,160,170,180,190,200];
     const scenario = document.getElementById('genScenario').value;
     
@@ -679,6 +679,9 @@ function toggleDrawEntry() {
 }
 
 function clearZones() {
+  drawMode = null;
+  drawPoints = [];
+  updateDrawHint();
   fetch('/api/zones', {method:'DELETE'});
   fetch('/api/entry_exit', {
     method:'POST',
@@ -689,6 +692,7 @@ function clearZones() {
 }
 
 function updateDrawHint() {
+  if (!drawMode) document.getElementById('drawCanvas').style.display = 'none';
   const hint = document.getElementById('drawHint');
   const btnZ = document.getElementById('btnDrawZone');
   const btnE = document.getElementById('btnDrawEntry');
@@ -714,9 +718,22 @@ function enableCanvasDraw() {
   const canvas = document.getElementById('drawCanvas');
   const wrap = document.getElementById('canvasWrap');
 
-  canvas.style.display = 'block';
-  canvas.width = wrap.clientWidth;
-  canvas.height = wrap.clientHeight;
+  const box = img.getBoundingClientRect(), container = wrap.getBoundingClientRect();
+  if (!box.width || !box.height) {
+    drawMode = null;
+    updateDrawHint();
+    document.getElementById('drawHint').textContent = '请先生成一张画面';
+    return;
+  }
+  const scale = Math.min(box.width / img.naturalWidth, box.height / img.naturalHeight);
+  const width = img.naturalWidth * scale, height = img.naturalHeight * scale;
+  Object.assign(canvas.style, {
+    display:'block', cursor:'crosshair', width: width+'px', height: height+'px',
+    left: (box.left-container.left+(box.width-width)/2)+'px',
+    top: (box.top-container.top+(box.height-height)/2)+'px'
+  });
+  canvas.width = Math.round(width);
+  canvas.height = Math.round(height);
 
   const ctx = canvas.getContext('2d');
   ctx.clearRect(0, 0, canvas.width, canvas.height);
@@ -805,6 +822,10 @@ function delZone(name) {
 
 // ========== 重置 ==========
 function resetAll() {
+  drawMode = null;
+  drawPoints = [];
+  updateDrawHint();
+  document.getElementById('zoneList').textContent = '暂无区域';
   fetch('/api/reset', {method:'POST'}).then(() => {
     document.getElementById('mainCanvas').style.display = 'none';
     document.getElementById('heatmapImg').style.display = 'none';

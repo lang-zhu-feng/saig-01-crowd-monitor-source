@@ -31,6 +31,7 @@ state = {
     "total_people": 0,
     "zones": {},
     "zone_polygons": {},
+    "centers": [],
     "entry_exit_counts": {"entry": 0, "exit": 0},
     "entry_zone": None,
     "exit_zone": None,
@@ -107,6 +108,28 @@ def count_zone_people(centers, poly):
         return 0
     return sum(1 for cx, cy in centers if point_in_polygon(cx, cy, poly))
 
+def refresh_counts():
+    """Use the same relative coordinates for the displayed image and every region."""
+    points = state["centers"]
+    state["zones"] = {n: count_zone_people(points, poly)
+                      for n, poly in state["zone_polygons"].items()}
+    state["entry_exit_counts"] = {
+        side: count_zone_people(points, state[side + "_zone"])
+        for side in ("entry", "exit")
+    }
+
+def region_overlay(frame):
+    view = frame.copy()
+    h, w = frame.shape[:2]
+    regions = [(p, (255, 178, 35)) for p in state["zone_polygons"].values()]
+    regions.extend([(state["entry_zone"], (30, 155, 255)), (state["exit_zone"], (50, 210, 80))])
+    for polygon, color in regions:
+        if polygon and len(polygon) >= 3:
+            pts = np.asarray([[round(x * w), round(y * h)] for x, y in polygon], np.int32)
+            cv2.polylines(view, [pts], True, (38, 37, 33), 5, cv2.LINE_AA)
+            cv2.polylines(view, [pts], True, color, 3, cv2.LINE_AA)
+    return view
+
 def update_heatmap(centers, h, w, accum, alpha=0.7):
     single = np.zeros((h, w), dtype=np.float32)
     sigma = 25
@@ -173,10 +196,8 @@ def process_frame(frame_bgr, image_key=""):
 
         count, centers, annotated = detect_people(frame_bgr, model, image_key)
 
-        zones = {n: count_zone_people(centers, p)
-                 for n, p in state["zone_polygons"].items()}
-        entry_c = count_zone_people(centers, state["entry_zone"]) if state["entry_zone"] else 0
-        exit_c  = count_zone_people(centers, state["exit_zone"])  if state["exit_zone"]  else 0
+        state["centers"] = [(cx / w, cy / h) for cx, cy in centers]
+        refresh_counts()
 
         hm = update_heatmap(centers, h, w, state["heatmap_accum"])
         level = determine_alert_level(count, state["thresholds"])
@@ -185,8 +206,7 @@ def process_frame(frame_bgr, image_key=""):
         state["trend_history"].append(count)
         trend = predict_trend(state["trend_history"])
 
-        state.update(total_people=count, zones=zones,
-                     entry_exit_counts={"entry": entry_c, "exit": exit_c},
+        state.update(total_people=count,
                      heatmap_accum=hm, current_level=level,
                      frame=annotated, raw_frame=frame_bgr)
         state["frame_index"] += 1
@@ -251,7 +271,7 @@ def api_frame():
         f = state["frame"]
         if f is None:
             return "", 204
-        _, buf = cv2.imencode(".jpg", f, [cv2.IMWRITE_JPEG_QUALITY, 85])
+        _, buf = cv2.imencode(".jpg", region_overlay(f), [cv2.IMWRITE_JPEG_QUALITY, 85])
         return send_file(io.BytesIO(buf), mimetype="image/jpeg")
 
 @app.route("/api/zones", methods=["GET", "POST", "DELETE"])
@@ -262,10 +282,15 @@ def api_zones():
             name, poly = d.get("name", ""), d.get("polygon", [])
             if name and poly:
                 state["zone_polygons"][name] = poly
+                refresh_counts()
             return jsonify({"ok": True, "zones": state["zone_polygons"]})
         if request.method == "DELETE":
             name = request.args.get("name", "")
-            state["zone_polygons"].pop(name, None)
+            if name:
+                state["zone_polygons"].pop(name, None)
+            else:
+                state["zone_polygons"].clear()
+            refresh_counts()
             return jsonify({"ok": True, "zones": state["zone_polygons"]})
         return jsonify(state["zone_polygons"])
 
@@ -277,6 +302,7 @@ def api_entry_exit():
             state["entry_zone"] = d["entry"]
         if "exit" in d:
             state["exit_zone"] = d["exit"]
+        refresh_counts()
         return jsonify({"ok": True})
 
 def _resolve_path(fname):
@@ -340,6 +366,8 @@ def api_process_sequence():
         state["heatmap_accum"] = None
         state["frame_index"] = 0
         state["frame"] = None
+        state["centers"] = []
+        refresh_counts()
         state["raw_frame"] = None
         if state["model"] is None:
             state["model"] = load_model()
@@ -369,7 +397,10 @@ def api_reset():
                      current_level="blue", frame_index=0,
                      frame=None, raw_frame=None,
                      current_image_name="",
-                     zone_polygons={}, entry_zone=None, exit_zone=None)
+                     centers=[])
+        if request.args.get("keep_regions") != "1":
+            state.update(zone_polygons={}, entry_zone=None, exit_zone=None)
+        refresh_counts()
     return jsonify({"ok": True})
 
 # ==================== 生成模拟图片 ====================
