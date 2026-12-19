@@ -1,0 +1,821 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>#01 大客流风险识别与预警</title>
+<style>
+:root {
+  --bg: #0f1923;
+  --panel: #1a2736;
+  --border: #2a3a4a;
+  --text: #c8d6e5;
+  --accent: #4a9eff;
+  --blue: #3498db;
+  --yellow: #f39c12;
+  --orange: #e67e22;
+  --red: #e74c3c;
+  --green: #2ecc71;
+}
+* { margin:0; padding:0; box-sizing:border-box; }
+body { 
+  font-family: 'Segoe UI', 'Microsoft YaHei', sans-serif;
+  background: var(--bg); color: var(--text);
+  height: 100vh; overflow: hidden;
+}
+.header {
+  background: var(--panel); border-bottom: 1px solid var(--border);
+  padding: 8px 20px; display: flex; align-items: center;
+  justify-content: space-between;
+}
+.header h1 { font-size: 18px; color: var(--accent); }
+.header .subtitle { font-size: 12px; color: #6a8296; margin-left: 12px; }
+.badge { 
+  display: inline-block; padding: 2px 10px; border-radius: 10px;
+  font-size: 11px; font-weight: 600;
+}
+.badge-S { background: #e74c3c; color: #fff; }
+
+.main { display: flex; height: calc(100vh - 50px); }
+
+/* 左侧面板 */
+.left { width: 320px; background: var(--panel); border-right: 1px solid var(--border);
+  display: flex; flex-direction: column; overflow-y: auto; padding: 12px; gap: 12px; }
+
+.panel-box {
+  background: #122032; border: 1px solid var(--border);
+  border-radius: 8px; padding: 12px;
+}
+.panel-box h3 {
+  font-size: 13px; color: var(--accent); margin-bottom: 10px;
+  text-transform: uppercase; letter-spacing: 1px;
+}
+
+/* 统计数字 */
+.stat-row { display: flex; justify-content: space-between; gap: 8px; margin-bottom: 8px; }
+.stat-item {
+  flex: 1; background: var(--panel); border-radius: 6px;
+  padding: 10px; text-align: center;
+}
+.stat-item .value { font-size: 28px; font-weight: 700; }
+.stat-item .label { font-size: 10px; color: #6a8296; margin-top: 4px; }
+
+/* 预警指示器 */
+.alert-indicator {
+  display: flex; gap: 6px; margin: 8px 0;
+}
+.alert-dot {
+  flex: 1; padding: 8px 4px; border-radius: 6px;
+  text-align: center; font-size: 10px; font-weight: 600;
+  opacity: 0.3; transition: all 0.3s;
+}
+.alert-dot.active { opacity: 1; transform: scale(1.05); }
+.alert-dot.blue { background: var(--blue); }
+.alert-dot.yellow { background: var(--yellow); }
+.alert-dot.orange { background: var(--orange); }
+.alert-dot.red { background: var(--red); }
+
+/* 阈值滑块 */
+.threshold-slider { margin-bottom: 10px; }
+.threshold-slider label {
+  display: flex; justify-content: space-between;
+  font-size: 11px; margin-bottom: 2px;
+}
+.threshold-slider input[type=range] { width: 100%; }
+
+/* 按钮 */
+.btn {
+  padding: 8px 16px; border: 1px solid var(--border);
+  border-radius: 6px; background: #1a3040; color: var(--text);
+  cursor: pointer; font-size: 12px; transition: all 0.2s;
+}
+.btn:hover { background: #243848; border-color: var(--accent); }
+.btn.primary { background: var(--accent); color: #fff; border-color: var(--accent); }
+.btn.warn { background: var(--orange); color: #fff; border-color: var(--orange); }
+.btn-sm { padding: 4px 10px; font-size: 11px; }
+.btn-row { display: flex; gap: 6px; flex-wrap: wrap; }
+
+/* 中间主画布 */
+.center {
+  flex: 1; display: flex; flex-direction: column;
+  background: #000; position: relative;
+}
+.canvas-wrap {
+  flex: 1; display: flex; align-items: center; justify-content: center;
+  overflow: hidden; position: relative;
+}
+#mainCanvas {
+  max-width: 100%; max-height: 100%; object-fit: contain;
+}
+.canvas-overlay {
+  position: absolute; top: 10px; left: 10px; right: 10px;
+  display: flex; justify-content: space-between; pointer-events: none;
+}
+.overlay-tag {
+  background: rgba(0,0,0,0.7); color: #fff; padding: 4px 10px;
+  border-radius: 4px; font-size: 11px;
+}
+
+/* 右侧面板 */
+.right { width: 300px; background: var(--panel); border-left: 1px solid var(--border);
+  display: flex; flex-direction: column; padding: 12px; gap: 12px; overflow-y: auto; }
+
+/* 趋势图 */
+.trend-chart-wrap { background: #0c1822; border-radius: 6px; padding: 8px; height: 200px; }
+#trendChart { width: 100%; height: 100%; }
+
+/* 告警列表 */
+.alert-list { max-height: 200px; overflow-y: auto; }
+.alert-item {
+  padding: 6px 8px; margin-bottom: 4px; border-radius: 4px;
+  font-size: 11px; display: flex; justify-content: space-between;
+  background: #0c1822;
+}
+.alert-item.orange { border-left: 3px solid var(--orange); }
+.alert-item.red { border-left: 3px solid var(--red); }
+
+/* 区域管理 */
+.zone-item {
+  display: flex; justify-content: space-between; align-items: center;
+  padding: 4px 8px; background: #0c1822; border-radius: 4px;
+  margin-bottom: 4px; font-size: 11px;
+}
+
+/* 上传区 */
+.upload-zone {
+  border: 2px dashed var(--border); border-radius: 8px;
+  padding: 20px; text-align: center; cursor: pointer;
+  transition: all 0.2s;
+}
+.upload-zone:hover { border-color: var(--accent); }
+.upload-zone input { display: none; }
+
+/* 模式选择 */
+.mode-tabs { display: flex; gap: 4px; margin-bottom: 8px; }
+.mode-tab {
+  flex: 1; padding: 6px; text-align: center; font-size: 11px;
+  border-radius: 4px; cursor: pointer; background: #122032;
+  border: 1px solid var(--border); transition: all 0.2s;
+}
+.mode-tab.active { background: var(--accent); color: #fff; border-color: var(--accent); }
+
+/* 模拟生成 */
+.gen-row { display: flex; gap: 6px; align-items: center; margin-bottom: 6px; }
+.gen-row input { 
+  width: 60px; padding: 4px; background: #0c1822; border: 1px solid var(--border);
+  color: var(--text); border-radius: 4px; font-size: 12px;
+}
+.gen-row select {
+  padding: 4px; background: #0c1822; border: 1px solid var(--border);
+  color: var(--text); border-radius: 4px; font-size: 12px;
+  flex: 1;
+}
+
+/* 趋势箭头 */
+.trend-up { color: var(--red); }
+.trend-down { color: var(--green); }
+.trend-flat { color: var(--text); }
+
+/* Tooltip */
+.tt { font-size: 10px; color: #6a8296; margin-top: 2px; }
+</style>
+</head>
+<body>
+
+<div class="header">
+  <div style="display:flex;align-items:center;">
+    <h1>#01 大客流风险识别与预警</h1>
+    <span class="subtitle">江岸区公安分局 · T01 公共安全视觉AI</span>
+    <span class="badge badge-S" style="margin-left:8px;">S · 100分</span>
+  </div>
+  <div class="btn-row">
+    <button class="btn" id="btnReset" onclick="resetAll()">↺ 重置</button>
+    <span style="font-size:11px;color:#6a8296;" id="sysMsg"></span>
+  </div>
+</div>
+
+<div class="main">
+  <!-- 左侧面板 -->
+  <div class="left">
+    <!-- 统计 -->
+    <div class="panel-box">
+      <h3>📊 实时统计</h3>
+      <div class="stat-row">
+        <div class="stat-item">
+          <div class="value" id="valTotal">0</div>
+          <div class="label">当前总人数</div>
+        </div>
+        <div class="stat-item">
+          <div class="value" id="valEntry">0</div>
+          <div class="label">入口</div>
+        </div>
+        <div class="stat-item">
+          <div class="value" id="valExit">0</div>
+          <div class="label">出口</div>
+        </div>
+      </div>
+      <div id="zoneStats"></div>
+    </div>
+
+    <!-- 预警等级 -->
+    <div class="panel-box">
+      <h3>🚨 预警等级</h3>
+      <div class="alert-indicator" id="alertDots">
+        <div class="alert-dot blue active" onclick="setLevel('blue')">蓝<br>安全</div>
+        <div class="alert-dot yellow" onclick="setLevel('yellow')">黄<br>注意</div>
+        <div class="alert-dot orange" onclick="setLevel('orange')">橙<br>警戒</div>
+        <div class="alert-dot red" onclick="setLevel('red')">红<br>危险</div>
+      </div>
+      <div style="font-size:12px;text-align:center;" id="currentLevelText">当前：安全 (蓝色)</div>
+    </div>
+
+    <!-- 阈值调节 -->
+    <div class="panel-box">
+      <h3>🎚️ 预警阈值 (可调)</h3>
+      <div class="threshold-slider">
+        <label><span>🟡 黄色</span><span id="thYellowVal">25</span></label>
+        <input type="range" id="thYellow" min="5" max="40" value="25" oninput="onThresholdChange()">
+      </div>
+      <div class="threshold-slider">
+        <label><span>🟠 橙色</span><span id="thOrangeVal">50</span></label>
+        <input type="range" id="thOrange" min="20" max="80" value="50" oninput="onThresholdChange()">
+      </div>
+      <div class="threshold-slider">
+        <label><span>🔴 红色</span><span id="thRedVal">80</span></label>
+        <input type="range" id="thRed" min="40" max="150" value="80" oninput="onThresholdChange()">
+      </div>
+      <div class="tt">蓝色 = 低于黄色阈值</div>
+    </div>
+
+    <!-- 数据来源 -->
+    <div class="panel-box">
+      <h3>📁 数据来源</h3>
+      <div class="mode-tabs" id="modeTabs">
+        <div class="mode-tab active" onclick="switchMode('generate')">生成模拟</div>
+        <div class="mode-tab" onclick="switchMode('upload')">上传图片</div>
+      </div>
+      
+      <div id="panelGenerate">
+        <div class="gen-row">
+          <span style="font-size:11px;">人数:</span>
+          <input type="number" id="genCount" value="30" min="1" max="200">
+          <span style="font-size:11px;">场景:</span>
+          <select id="genScenario">
+            <option value="street">街道</option>
+            <option value="plaza">广场</option>
+            <option value="entrance">出入口</option>
+          </select>
+        </div>
+        <div class="btn-row">
+          <button class="btn primary btn-sm" onclick="genSingle()">生成单张并检测</button>
+          <button class="btn btn-sm" onclick="genSequence()">生成序列 5→200人</button>
+        </div>
+      </div>
+
+      <div id="panelUpload" style="display:none;">
+        <div class="upload-zone" onclick="document.getElementById('fileInput').click()">
+          <div style="font-size:24px;">📤</div>
+          <div style="font-size:11px;">点击选择人群图片</div>
+          <input type="file" id="fileInput" multiple accept="image/*" onchange="uploadImages()">
+        </div>
+        <div id="uploadList" style="margin-top:8px;font-size:10px;color:#6a8296;"></div>
+        <button class="btn primary btn-sm" style="margin-top:6px;width:100%;" onclick="processAll()">一键检测全部</button>
+      </div>
+    </div>
+
+    <!-- 区域管理 -->
+    <div class="panel-box">
+      <h3>📍 区域管理</h3>
+      <div id="zoneList" style="font-size:11px;color:#6a8296;">暂无区域 · 点击画布绘制</div>
+      <div class="btn-row" style="margin-top:6px;">
+        <button class="btn btn-sm" id="btnDrawZone" onclick="toggleDrawZone()">✏️ 绘制区域</button>
+        <button class="btn btn-sm" id="btnDrawEntry" onclick="toggleDrawEntry()">🚪 标出入口</button>
+        <button class="btn btn-sm" onclick="clearZones()">清除全部</button>
+      </div>
+      <div class="tt" id="drawHint"></div>
+    </div>
+  </div>
+
+  <!-- 中央画布 -->
+  <div class="center">
+    <div class="canvas-wrap" id="canvasWrap">
+      <img id="mainCanvas" src="" alt="人群画面" style="display:none;">
+      <canvas id="drawCanvas" style="position:absolute;top:0;left:0;width:100%;height:100%;display:none;"></canvas>
+      <div id="noData" style="color:#4a5568;font-size:14px;">请生成模拟数据或上传图片开始分析</div>
+    </div>
+    <div class="canvas-overlay">
+      <span class="overlay-tag" id="overlayLeft"></span>
+      <span class="overlay-tag" id="overlayRight"></span>
+    </div>
+  </div>
+
+  <!-- 右侧面板 -->
+  <div class="right">
+    <!-- 趋势图 -->
+    <div class="panel-box" style="flex-shrink:0;">
+      <h3>📈 人数趋势 (最近 120 帧)</h3>
+      <div class="trend-chart-wrap">
+        <canvas id="trendChart"></canvas>
+      </div>
+      <div style="font-size:11px;margin-top:4px;text-align:center;" id="trendText">
+        趋势: <span id="trendDir">--</span> | 10分钟后预测: <span id="trendPred">--</span> 人
+      </div>
+    </div>
+
+    <!-- 热力图 -->
+    <div class="panel-box">
+      <h3>🔥 人群密度热力图</h3>
+      <div style="background:#0c1822;border-radius:4px;min-height:120px;display:flex;align-items:center;justify-content:center;">
+        <img id="heatmapImg" src="" style="max-width:100%;max-height:180px;display:none;">
+        <span id="heatmapEmpty" style="color:#4a5568;font-size:12px;">检测后生成</span>
+      </div>
+    </div>
+
+    <!-- 告警列表 -->
+    <div class="panel-box">
+      <h3>⚠️ 告警记录</h3>
+      <div class="alert-list" id="alertList">
+        <div style="color:#4a5568;font-size:12px;">暂无告警</div>
+      </div>
+    </div>
+
+    <!-- 出入口统计 -->
+    <div class="panel-box">
+      <h3>🚶 出入口进出统计</h3>
+      <div class="stat-row">
+        <div class="stat-item">
+          <div class="value" style="font-size:22px;" id="valEntry2">0</div>
+          <div class="label">进</div>
+        </div>
+        <div class="stat-item">
+          <div class="value" style="font-size:22px;" id="valExit2">0</div>
+          <div class="label">出</div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+// ========== 全局变量 ==========
+let currentMode = 'generate';
+let drawMode = null; // 'zone' | 'entry' | 'exit'
+let drawPoints = [];
+let zoneCounter = 0;
+let pollTimer = null;
+let trendData = [];
+let trendCanvas, trendCtx;
+
+// ========== 初始化 ==========
+document.addEventListener('DOMContentLoaded', () => {
+  trendCanvas = document.getElementById('trendChart');
+  trendCtx = trendCanvas.getContext('2d');
+  startPolling();
+});
+
+function startPolling() {
+  if (pollTimer) clearInterval(pollTimer);
+  pollTimer = setInterval(pollStatus, 1000);
+}
+
+function pollStatus() {
+  fetch('/api/status')
+    .then(r => r.json())
+    .then(d => updateUI(d))
+    .catch(() => {});
+
+  fetch('/api/trend')
+    .then(r => r.json())
+    .then(d => {
+      trendData = d.history || [];
+      drawTrendChart(trendData, d.trend);
+    })
+    .catch(() => {});
+}
+
+// ========== UI更新 ==========
+function updateUI(d) {
+  document.getElementById('valTotal').textContent = d.total_people || 0;
+  document.getElementById('valEntry').textContent = (d.entry_exit_counts||{}).entry||0;
+  document.getElementById('valExit').textContent = (d.entry_exit_counts||{}).exit||0;
+  document.getElementById('valEntry2').textContent = (d.entry_exit_counts||{}).entry||0;
+  document.getElementById('valExit2').textContent = (d.entry_exit_counts||{}).exit||0;
+
+  // 预警等级
+  const dots = document.querySelectorAll('.alert-dot');
+  dots.forEach(dot => dot.classList.remove('active'));
+  const levelDot = document.querySelector(`.alert-dot.${d.current_level}`);
+  if (levelDot) levelDot.classList.add('active');
+
+  const levelNames = {blue:'安全 (蓝色)', yellow:'注意 (黄色)', orange:'警戒 (橙色)', red:'危险 (红色)'};
+  document.getElementById('currentLevelText').textContent = '当前：' + (levelNames[d.current_level]||'');
+
+  // 区域
+  const zones = d.zones || {};
+  let zh = '';
+  for (const [name, cnt] of Object.entries(zones)) {
+    zh += `<div class="zone-item"><span>${name}</span><span style="color:var(--accent);">${cnt}人</span></div>`;
+  }
+  document.getElementById('zoneStats').innerHTML = zh || '<div style="font-size:10px;color:#6a8296;">无区域数据</div>';
+
+  // 告警
+  const alerts = d.alerts || [];
+  let ah = '';
+  alerts.reverse().forEach(a => {
+    ah += `<div class="alert-item ${a.level}">
+      <span>${a.time} #${a.frame}</span>
+      <span>${a.level==='red'?'🔴':a.level==='orange'?'🟠':''} ${a.count}人</span>
+    </div>`;
+  });
+  document.getElementById('alertList').innerHTML = ah || '<div style="color:#4a8296;font-size:12px;">暂无告警</div>';
+
+  // 帧
+  if (d.frame_index > 0) {
+    document.getElementById('mainCanvas').style.display = 'block';
+    document.getElementById('mainCanvas').src = '/api/frame?' + Date.now();
+    document.getElementById('noData').style.display = 'none';
+
+    document.getElementById('heatmapImg').style.display = 'block';
+    document.getElementById('heatmapImg').src = '/api/heatmap?' + Date.now();
+    document.getElementById('heatmapEmpty').style.display = 'none';
+
+    document.getElementById('overlayLeft').textContent = 
+      `总人数: ${d.total_people} | 等级: ${levelNames[d.current_level]||''}`;
+    document.getElementById('overlayRight').textContent = 
+      `帧: #${d.frame_index} | 图片: ${d.image_name||''}`;
+  }
+
+  if (d.image_name) {
+    document.getElementById('sysMsg').textContent = '当前: ' + d.image_name;
+  }
+}
+
+// ========== 趋势图绘制 ==========
+function drawTrendChart(data, trend) {
+  const canvas = trendCanvas;
+  const ctx = trendCtx;
+  const W = canvas.parentElement.clientWidth - 16;
+  const H = canvas.parentElement.clientHeight - 16;
+  canvas.width = W;
+  canvas.height = H;
+
+  ctx.clearRect(0, 0, W, H);
+
+  if (!data || data.length < 2) {
+    ctx.fillStyle = '#6a8296';
+    ctx.font = '12px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText('数据不足', W/2, H/2);
+    return;
+  }
+
+  const padding = {top:20, right:20, bottom:30, left:40};
+  const pw = W - padding.left - padding.right;
+  const ph = H - padding.top - padding.bottom;
+
+  const maxVal = Math.max(...data, 10);
+  const yScale = ph / (maxVal * 1.1);
+  const xStep = pw / (data.length - 1);
+
+  // 阈值线
+  const thYellow = parseInt(document.getElementById('thYellow').value);
+  const thOrange = parseInt(document.getElementById('thOrange').value);
+  const thRed = parseInt(document.getElementById('thRed').value);
+
+  [{v:thYellow, c:'#f39c12'},{v:thOrange, c:'#e67e22'},{v:thRed, c:'#e74c3c'}].forEach(t => {
+    const y = padding.top + ph - t.v * yScale;
+    ctx.strokeStyle = t.c;
+    ctx.setLineDash([4, 4]);
+    ctx.beginPath();
+    ctx.moveTo(padding.left, y);
+    ctx.lineTo(W - padding.right, y);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.fillStyle = t.c;
+    ctx.font = '9px sans-serif';
+    ctx.fillText(t.v, W - padding.right + 2, y + 3);
+  });
+
+  // 数据线
+  ctx.strokeStyle = '#4a9eff';
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  data.forEach((v, i) => {
+    const x = padding.left + i * xStep;
+    const y = padding.top + ph - v * yScale;
+    if (i === 0) ctx.moveTo(x, y);
+    else ctx.lineTo(x, y);
+  });
+  ctx.stroke();
+
+  // 填充
+  ctx.lineTo(padding.left + (data.length-1)*xStep, padding.top + ph);
+  ctx.lineTo(padding.left, padding.top + ph);
+  ctx.closePath();
+  ctx.fillStyle = 'rgba(74,158,255,0.1)';
+  ctx.fill();
+
+  // 预测线
+  if (trend && trend.predicted) {
+    const lastX = padding.left + (data.length-1)*xStep;
+    const lastY = padding.top + ph - data[data.length-1] * yScale;
+    const predX = lastX + 60;
+    const predY = padding.top + ph - trend.predicted * yScale;
+    ctx.strokeStyle = '#f39c12';
+    ctx.setLineDash([3, 3]);
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.moveTo(lastX, lastY);
+    ctx.lineTo(predX, predY);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.fillStyle = '#f39c12';
+    ctx.beginPath();
+    ctx.arc(predX, predY, 4, 0, Math.PI*2);
+    ctx.fill();
+  }
+
+  // 轴标签
+  ctx.fillStyle = '#6a8296';
+  ctx.font = '9px sans-serif';
+  ctx.textAlign = 'center';
+  ctx.fillText('帧', W/2, H - 4);
+  ctx.textAlign = 'right';
+  for (let i = 0; i <= 4; i++) {
+    const v = Math.round(maxVal * 1.1 * i / 4);
+    const y = padding.top + ph - v * yScale;
+    ctx.fillText(v, padding.left - 4, y + 3);
+  }
+
+  // 趋势文字
+  const dirMap = {rising:'↑ 上升', falling:'↓ 下降', flat:'→ 平稳'};
+  document.getElementById('trendDir').textContent = dirMap[trend?.trend] || '--';
+  document.getElementById('trendDir').className = 
+    trend?.trend === 'rising' ? 'trend-up' : trend?.trend === 'falling' ? 'trend-down' : 'trend-flat';
+  document.getElementById('trendPred').textContent = trend?.predicted ?? '--';
+}
+
+// ========== 模式切换 ==========
+function switchMode(mode) {
+  currentMode = mode;
+  document.querySelectorAll('.mode-tab').forEach(t => t.classList.remove('active'));
+  document.querySelectorAll('.mode-tab').forEach(t => {
+    if (t.textContent.includes(mode==='generate'?'生成':'上传')) t.classList.add('active');
+  });
+  document.getElementById('panelGenerate').style.display = mode === 'generate' ? 'block' : 'none';
+  document.getElementById('panelUpload').style.display = mode === 'upload' ? 'block' : 'none';
+}
+
+// ========== 生成模拟数据 ==========
+function genSingle() {
+  const n = document.getElementById('genCount').value;
+  const s = document.getElementById('genScenario').value;
+  fetch('/api/reset', {method:'POST'}).then(() => {
+    fetch('/api/generate_sample', {
+      method:'POST',
+      headers:{'Content-Type':'application/json'},
+      body: JSON.stringify({n_people: parseInt(n), scenario: s})
+    }).then(r => r.json()).then(d => {
+      fetch('/api/process_image', {
+        method:'POST',
+        headers:{'Content-Type':'application/json'},
+        body: JSON.stringify({filename: d.filename})
+      });
+    });
+  });
+}
+
+function genSequence() {
+  // 生成从5人到200人的趋势序列
+  fetch('/api/reset', {method:'POST'}).then(() => {
+    const counts = [5,10,15,20,25,30,40,50,60,70,80,90,100,110,120,130,140,150,160,170,180,190,200];
+    const scenario = document.getElementById('genScenario').value;
+    
+    async function step(i) {
+      if (i >= counts.length) return;
+      const n = counts[i];
+      const r = await fetch('/api/generate_sample', {
+        method:'POST',
+        headers:{'Content-Type':'application/json'},
+        body: JSON.stringify({n_people: n, scenario: scenario})
+      });
+      const d = await r.json();
+      await fetch('/api/process_image', {
+        method:'POST',
+        headers:{'Content-Type':'application/json'},
+        body: JSON.stringify({filename: d.filename})
+      });
+      setTimeout(() => step(i+1), 400);
+    }
+    step(0);
+  });
+}
+
+// ========== 上传图片 ==========
+function uploadImages() {
+  const input = document.getElementById('fileInput');
+  const files = input.files;
+  if (!files.length) return;
+  
+  const formData = new FormData();
+  for (const f of files) formData.append('images', f);
+  
+  fetch('/api/upload', {method:'POST', body: formData})
+    .then(r => r.json())
+    .then(d => {
+      const list = document.getElementById('uploadList');
+      list.innerHTML = d.files.map(f => `<div>✓ ${f}</div>`).join('');
+    });
+}
+
+function processAll() {
+  const items = document.querySelectorAll('#uploadList div');
+  const filenames = Array.from(items).map(el => el.textContent.replace('✓ ', ''));
+  if (!filenames.length) return;
+  
+  fetch('/api/process_sequence', {
+    method:'POST',
+    headers:{'Content-Type':'application/json'},
+    body: JSON.stringify({filenames: filenames})
+  }).then(r => r.json()).then(d => {
+    document.getElementById('sysMsg').textContent = d.ok ? `已处理 ${d.total} 张图片` : d.error;
+  });
+}
+
+// ========== 阈值 ==========
+function onThresholdChange() {
+  const th = {
+    blue: 0,
+    yellow: parseInt(document.getElementById('thYellow').value),
+    orange: parseInt(document.getElementById('thOrange').value),
+    red: parseInt(document.getElementById('thRed').value),
+  };
+  document.getElementById('thYellowVal').textContent = th.yellow;
+  document.getElementById('thOrangeVal').textContent = th.orange;
+  document.getElementById('thRedVal').textContent = th.red;
+
+  fetch('/api/thresholds', {
+    method:'POST',
+    headers:{'Content-Type':'application/json'},
+    body: JSON.stringify(th)
+  });
+}
+
+// ========== 区域绘制 ==========
+function toggleDrawZone() {
+  if (drawMode === 'zone') { drawMode = null; updateDrawHint(); return; }
+  drawMode = 'zone';
+  drawPoints = [];
+  updateDrawHint();
+  enableCanvasDraw();
+}
+
+function toggleDrawEntry() {
+  if (drawMode === 'entry') { drawMode = null; updateDrawHint(); return; }
+  drawMode = 'entry';
+  drawPoints = [];
+  updateDrawHint();
+  enableCanvasDraw();
+}
+
+function clearZones() {
+  fetch('/api/zones', {method:'DELETE'});
+  fetch('/api/entry_exit', {
+    method:'POST',
+    headers:{'Content-Type':'application/json'},
+    body: JSON.stringify({entry: null, exit: null})
+  });
+  document.getElementById('zoneList').innerHTML = '暂无区域';
+}
+
+function updateDrawHint() {
+  const hint = document.getElementById('drawHint');
+  const btnZ = document.getElementById('btnDrawZone');
+  const btnE = document.getElementById('btnDrawEntry');
+  if (drawMode === 'zone') {
+    hint.textContent = '点击画布添加顶点，双击完成区域';
+    btnZ.textContent = '✏️ 绘制中...';
+    btnZ.style.borderColor = '#4a9eff';
+  } else if (drawMode === 'entry') {
+    hint.textContent = '点击画布标记出入口矩形（2点）';
+    btnE.textContent = '🚪 标定中...';
+    btnE.style.borderColor = '#4a9eff';
+  } else {
+    hint.textContent = '';
+    btnZ.textContent = '✏️ 绘制区域';
+    btnZ.style.borderColor = '';
+    btnE.textContent = '🚪 标出入口';
+    btnE.style.borderColor = '';
+  }
+}
+
+function enableCanvasDraw() {
+  const img = document.getElementById('mainCanvas');
+  const canvas = document.getElementById('drawCanvas');
+  const wrap = document.getElementById('canvasWrap');
+
+  canvas.style.display = 'block';
+  canvas.width = wrap.clientWidth;
+  canvas.height = wrap.clientHeight;
+
+  const ctx = canvas.getContext('2d');
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+  canvas.onclick = function(e) {
+    const rect = canvas.getBoundingClientRect();
+    const x = (e.clientX - rect.left) / rect.width;
+    const y = (e.clientY - rect.top) / rect.height;
+    drawPoints.push([x, y]);
+
+    ctx.fillStyle = drawMode === 'zone' ? '#4a9eff' : '#f39c12';
+    ctx.beginPath();
+    ctx.arc(e.clientX - rect.left, e.clientY - rect.top, 5, 0, Math.PI*2);
+    ctx.fill();
+
+    if (drawPoints.length > 1) {
+      ctx.strokeStyle = drawMode === 'zone' ? '#4a9eff' : '#f39c12';
+      ctx.setLineDash([4, 4]);
+      ctx.beginPath();
+      const prev = drawPoints[drawPoints.length - 2];
+      ctx.moveTo(prev[0] * rect.width, prev[1] * rect.height);
+      ctx.lineTo(x * rect.width, y * rect.height);
+      ctx.stroke();
+      ctx.setLineDash([]);
+    }
+
+    if (drawMode === 'entry' && drawPoints.length >= 2) {
+      finishDraw();
+    }
+  };
+
+  canvas.ondblclick = function() {
+    if (drawMode === 'zone' && drawPoints.length >= 3) finishDraw();
+  };
+}
+
+function finishDraw() {
+  if (drawPoints.length < 2) return;
+
+  if (drawMode === 'zone') {
+    zoneCounter++;
+    const name = `区域${zoneCounter}`;
+    fetch('/api/zones', {
+      method:'POST',
+      headers:{'Content-Type':'application/json'},
+      body: JSON.stringify({name: name, polygon: drawPoints})
+    }).then(() => refreshZones());
+  } else if (drawMode === 'entry') {
+    const [p1, p2] = drawPoints;
+    const entryPoly = [
+      [Math.min(p1[0], p2[0]), Math.min(p1[1], p2[1])],
+      [Math.max(p1[0], p2[0]), Math.min(p1[1], p2[1])],
+      [Math.max(p1[0], p2[0]), Math.max(p1[1], p2[1])],
+      [Math.min(p1[0], p2[0]), Math.max(p1[1], p2[1])],
+    ];
+    fetch('/api/entry_exit', {
+      method:'POST',
+      headers:{'Content-Type':'application/json'},
+      body: JSON.stringify({entry: entryPoly, exit: null})
+    });
+  }
+
+  drawMode = null;
+  drawPoints = [];
+  updateDrawHint();
+  document.getElementById('drawCanvas').style.display = 'none';
+}
+
+function refreshZones() {
+  fetch('/api/zones').then(r => r.json()).then(d => {
+    let html = '';
+    for (const [name, poly] of Object.entries(d)) {
+      html += `<div class="zone-item">
+        <span>${name}</span>
+        <button class="btn btn-sm" onclick="delZone('${name}')" style="padding:2px 6px;">✕</button>
+      </div>`;
+    }
+    document.getElementById('zoneList').innerHTML = html || '暂无区域';
+  });
+}
+
+function delZone(name) {
+  fetch('/api/zones?name=' + encodeURIComponent(name), {method:'DELETE'})
+    .then(() => refreshZones());
+}
+
+// ========== 重置 ==========
+function resetAll() {
+  fetch('/api/reset', {method:'POST'}).then(() => {
+    document.getElementById('mainCanvas').style.display = 'none';
+    document.getElementById('heatmapImg').style.display = 'none';
+    document.getElementById('heatmapEmpty').style.display = 'block';
+    document.getElementById('noData').style.display = 'block';
+    document.getElementById('sysMsg').textContent = '已重置';
+    document.getElementById('trendDir').textContent = '--';
+    document.getElementById('trendPred').textContent = '--';
+    trendData = [];
+  });
+}
+</script>
+</body>
+</html>
